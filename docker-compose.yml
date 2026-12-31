@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:19-alpine
+    image: postgres:17-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -8,17 +8,21 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./init-db:/docker-entrypoint-initdb.d:ro
     networks:
       - backend
     deploy:
       resources:
         limits:
           memory: 2G
+          cpus: "2"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
       interval: 10s
       timeout: 5s
       retries: 5
+    security_opt:
+      - no-new-privileges:true
 
   api:
     image: ghcr.io/romanecho/api:latest
@@ -26,7 +30,11 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/${POSTGRES_DB}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
     depends_on:
       postgres:
         condition: service_healthy
@@ -36,20 +44,24 @@ services:
       resources:
         limits:
           memory: 512M
+          cpus: "1"
     read_only: true
     tmpfs:
       - /tmp
+    security_opt:
+      - no-new-privileges:true
 
   collector:
     image: ghcr.io/romanecho/collector:latest
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/${POSTGRES_DB}
-      S3_ENDPOINT: ${S3_ENDPOINT}
-      S3_BUCKET: ${S3_BUCKET}
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
-      S3_SECRET_KEY: ${S3_SECRET_KEY}
-      MAST_DOWNLOAD_DIR: /data/spool
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      SPOOL_DIR: /data/spool
+      DISCOVERY_INTERVAL: ${DISCOVERY_INTERVAL:-3600}
     volumes:
       - spool:/data/spool
     depends_on:
@@ -61,16 +73,26 @@ services:
       resources:
         limits:
           memory: 2G
+          cpus: "2"
+    security_opt:
+      - no-new-privileges:true
 
   processor:
     image: ghcr.io/romanecho/processor:latest
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/${POSTGRES_DB}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      SPOOL_DIR: /data/spool
       S3_ENDPOINT: ${S3_ENDPOINT}
       S3_BUCKET: ${S3_BUCKET}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
+      FWHM: ${FWHM:-3.0}
+      DETECTION_SIGMA: ${DETECTION_SIGMA:-5.0}
     volumes:
       - spool:/data/spool:ro
     depends_on:
@@ -81,13 +103,20 @@ services:
     deploy:
       resources:
         limits:
-          memory: ${PROCESSOR_MAX_MEMORY_MB:-8192}M
+          memory: 4G
+          cpus: "4"
+    security_opt:
+      - no-new-privileges:true
 
   analyzer:
     image: ghcr.io/romanecho/analyzer:latest
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/${POSTGRES_DB}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
       S3_ENDPOINT: ${S3_ENDPOINT}
       S3_BUCKET: ${S3_BUCKET}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
@@ -101,14 +130,19 @@ services:
       resources:
         limits:
           memory: 4G
+          cpus: "4"
+    security_opt:
+      - no-new-privileges:true
 
   monitoring:
     image: ghcr.io/romanecho/monitoring:latest
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/${POSTGRES_DB}
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
     depends_on:
       postgres:
         condition: service_healthy
@@ -118,6 +152,9 @@ services:
       resources:
         limits:
           memory: 256M
+          cpus: "1"
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
   pgdata:
